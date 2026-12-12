@@ -42,17 +42,17 @@ jobs:
               print('SSH connected')
               code,state=run('systemctl is-active basefrom50bot.service')
               print('Initial service state:',state if state in ['active','inactive','failed','activating','deactivating'] else 'unknown')
-              code,info=run('systemctl show basefrom50bot.service -p ActiveState -p SubState -p Result -p ExecMainStatus -p NRestarts -p WorkingDirectory')
-              print(info)
-              code,logs=run('journalctl -u basefrom50bot.service -n 100 --no-pager -o cat | tail -c 4000')
-              # Only emit recognized error categories, never raw logs or secrets.
-              import re
-              for line in logs.splitlines():
-                  for pat in [r'ModuleNotFoundError: No module named [\x27"][a-zA-Z0-9_.]+[\x27"]',r'ImportError',r'SyntaxError',r'IndentationError',r'AttributeError',r'NameError',r'TypeError',r'ValueError',r'KeyError',r'PermissionError',r'FileNotFoundError',r'OperationalError',r'database is locked',r'disk I/O error',r'No space left on device',r'Address already in use',r'TelegramConflictError',r'TelegramUnauthorizedError',r'TelegramNetworkError',r'TelegramRetryAfter',r'ConnectionError',r'TimeoutError',r'Network is unreachable',r'Name or service not known',r'Temporary failure in name resolution',r'Connection refused',r'Connection reset',r'CERTIFICATE_VERIFY_FAILED',r'Failed with result [\x27"][a-z-]+[\x27"]',r'status=[0-9]+/[A-Z]+',r'OOM',r'Killed process',r'ValidationError',r'HTTP 401',r'HTTP 409',r'HTTP 429',r'Conflict: terminated by other getUpdates request',r'Unauthorized']:
-                      m=re.search(pat,line,re.I)
-                      if m: print('LOG_CATEGORY:',m.group(0))
-              code,info=run('df -P / /opt; free -m; systemctl is-active basefrom50bot.service; curl -s -o /dev/null --max-time 5 -w "HTTP %{http_code}" http://127.0.0.1:8080/health')
-              print(info)
+              for label,cmd in [
+                  ('Telegram IPv4','curl -4 -sS -o /dev/null --connect-timeout 5 --max-time 8 -w "%{http_code}" https://api.telegram.org/'),
+                  ('Telegram IPv6','curl -6 -sS -o /dev/null --connect-timeout 5 --max-time 8 -w "%{http_code}" https://api.telegram.org/'),
+                  ('General HTTPS IPv4','curl -4 -sS -o /dev/null --connect-timeout 5 --max-time 8 -w "%{http_code}" https://example.com/'),
+                  ('IPv4 default route','ip -4 route show default'),
+                  ('IPv6 default route','ip -6 route show default'),
+                  ('Telegram DNS','getent ahosts api.telegram.org | head -6'),
+                  ('Service status','systemctl show basefrom50bot.service -p ActiveState -p SubState -p NRestarts'),
+                  ('Local health','curl -s -o /dev/null --max-time 5 -w "%{http_code}" http://127.0.0.1:8080/health')]:
+                  code,out=run(cmd)
+                  print(label, 'exit=',code,'output=',out)
           finally:
               t.close()
           PY
