@@ -5,3 +5,15 @@ __pycache__/
 venv/
 *.log
 content/pdfs/*.pdf
+.env.*
+!.env.example
+.venv/
+*.sqlite*
+*.db
+*.db-*
+*.pem
+*.key
+backups/
+*.tar.gz
+*.before
+*.bak
