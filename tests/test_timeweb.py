@@ -63,6 +63,22 @@ class DeployTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             host.compare(self.live, self.new)
 
+    def test_wait_for_systemd_working_directory_only_during_startup(self):
+        self.service.return_value = (
+            "MainPID=123\nNRestarts=0\nInvocationID=abc\nActiveState=active\n"
+            f"WorkingDirectory={self.live}"
+        )
+        with patch.object(host.time, "sleep") as pause:
+            with patch.object(Path, "resolve", side_effect=[Path("/"), self.live, self.live]):
+                self.assertEqual(host.active(starting=True), (123, "0", "abc"))
+            pause.assert_called_once_with(0.1)
+            with patch.object(Path, "resolve", return_value=Path("/")):
+                with self.assertRaises(RuntimeError):
+                    host.active()
+                pause.assert_called_once_with(0.1)
+                with self.assertRaises(RuntimeError):
+                    host.active(starting=True)
+
     def test_manifest_scope(self):
         manifest = json.loads(Path("scripts/initial-timeweb.json").read_text())["files"]
         for path in manifest:

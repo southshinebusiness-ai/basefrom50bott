@@ -126,12 +126,20 @@ def install(source, dest):
             tmp.unlink(missing_ok=True)
 
 
-def active():
+def active(*, starting=False):
     props = call("systemctl", "show", UNIT, "--property=MainPID,NRestarts,InvocationID,ActiveState,WorkingDirectory")
     values = dict(line.split("=", 1) for line in props.splitlines())
     pid = int(values["MainPID"])
     need(pid > 0 and values["ActiveState"] == "active" and values["WorkingDirectory"] == str(APP))
-    need(Path(f"/proc/{pid}/cwd").resolve() == APP)
+    cwd = Path(f"/proc/{pid}/cwd")
+    # Type=simple can return from systemctl start before the child has
+    # entered WorkingDirectory. Wait only for this PID, only at startup.
+    if starting:
+        for _ in range(50):
+            if cwd.resolve() == APP:
+                break
+            time.sleep(0.1)
+    need(cwd.resolve() == APP)
     return pid, values["NRestarts"], values["InvocationID"]
 
 
@@ -141,7 +149,7 @@ def health():
 
 
 def running():
-    expected = active()
+    expected = active(starting=True)
     for _ in range(20):
         time.sleep(2)
         need(active() == expected)
