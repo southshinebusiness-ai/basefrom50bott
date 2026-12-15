@@ -137,7 +137,11 @@ def calc_result_buttons() -> InlineKeyboardMarkup:
 def guide_menu() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
-            text=marketing_texts.BTN_GUIDE_BUY,
+            text=(
+                marketing_texts.BTN_GUIDE_BUY
+                if config.PRICE_ULTIMATE_GUIDE == 1990
+                else f"💎ЗАБРАТЬ ДОСТУП — {config.PRICE_ULTIMATE_GUIDE:,} ₽💎".replace(",", " ")
+            ),
             callback_data="guide_buy"
         )],
         [InlineKeyboardButton(
@@ -152,6 +156,7 @@ def payment_buttons(pay_url: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=texts.BTN_PAY, url=pay_url)],
         [InlineKeyboardButton(text=texts.BTN_PAYMENT_DONE, callback_data="check_payment")],
+        [InlineKeyboardButton(text="💬 СВЯЗАТЬСЯ С АВТОРОМ", url=config.AUTHOR_LINK)],
         [InlineKeyboardButton(text=texts.BTN_BACK, callback_data="guide")],
     ])
 
