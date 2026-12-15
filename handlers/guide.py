@@ -116,10 +116,32 @@ async def initiate_payment(callback: CallbackQuery):
         wallet=config.YOOMONEY_WALLET
     )
 
+    offer_url = "https://telegra.ph/Publichnaya-oferta--BAZA-OT-FIFTI-12-15"
+    privacy_url = "https://telegra.ph/Politika-konfidencialnosti--BAZA-OT-FIFTI-12-15"
+    price = f"{config.PRICE_ULTIMATE_GUIDE:,}".replace(",", " ")
+    payment_text = (
+        "💎 <b>ULTIMATE GUIDE</b>\n\n"
+        "✓ Бессрочный доступ\n"
+        "✓ Все будущие обновления бесплатно\n"
+        "✓ Неограниченные консультации автора\n"
+        "✓ Разовая оплата без подписок\n\n"
+        f"<b>{price} ₽</b>\n"
+        "🔒 Оплата через YooMoney\n\n"
+        f'Оплачивая доступ, ты принимаешь условия <a href="{offer_url}">публичной оферты</a>.\n'
+        f'<a href="{privacy_url}">Политика конфиденциальности</a>\n\n'
+        "Доступ выдаётся автоматически после подтверждения оплаты. "
+        "Если доступ не пришёл, нажми «Я оплатил»."
+    )
+    keyboard = payment_buttons(pay_url)
+    keyboard.inline_keyboard.insert(
+        len(keyboard.inline_keyboard) - 1,
+        [InlineKeyboardButton(text="💬 СВЯЗАТЬСЯ С АВТОРОМ", url="https://t.me/mmarsellus")]
+    )
     await callback.message.edit_text(
-        texts.GUIDE_BUY,
-        reply_markup=payment_buttons(pay_url),
-        parse_mode="HTML"
+        payment_text,
+        reply_markup=keyboard,
+        parse_mode="HTML",
+        disable_web_page_preview=True
     )
     await callback.answer()
 
