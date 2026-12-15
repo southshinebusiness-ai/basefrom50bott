@@ -1,4 +1,4 @@
-name: Check BASEFROM50 integrations before release
+name: Verify BASEFROM50 installed files and preserved data
 on:
   push:
     branches: [ops/timeweb-sync-20261215]
@@ -10,50 +10,58 @@ jobs:
     timeout-minutes: 5
     steps:
       - run: python -m pip install -q paramiko==3.5.1
-      - name: Read Telegram permissions, verify PDF and compare stats against snapshot
+      - name: Verify installed code and all existing records without exporting data
         env:
-          HISTORY_CONFIGURED: ${{ secrets.YOOMONEY_TOKEN != '' }}
           TIMEWEB_SSH_PASSWORD: ${{ secrets.TIMEWEB_SSH_PASSWORD }}
         run: |
           python - <<'PY'
           import base64, hashlib, os, paramiko
-          print("History API configured in Actions:",os.environ.get('HISTORY_CONFIGURED')=='true')
           code=r'''
+          import time, socket, os, subprocess, hashlib, sqlite3, json
           from pathlib import Path
-          import asyncio, os, sqlite3, hashlib, subprocess, sys
-          os.chdir('/opt/basefrom50-stage')
-          sys.path.insert(0,os.getcwd())
-          from config import config
-          from handlers import admin, start_rf
-          from main import make_ipv6_session, Bot
-          from dotenv import dotenv_values
-          from tempfile import TemporaryDirectory
-          import socket
-          async def inspect():
-              ses=make_ipv6_session()
-              print('IPv4 transport',ses._connector_init.get('family')==socket.AF_INET)
-              bot=Bot(config.BOT_TOKEN,session=ses)
-              try:
-                  me=await bot.get_me()
-                  print('Identity correct',me.username.lower()=='basefrom50bot')
-                  info=await bot.get_webhook_info()
-                  print('Polling mode',not info.url)
-                  role=await bot.get_chat_member(chat_id=config.PRIVATE_CHANNEL_ID,user_id=me.id)
-                  print('Can invite',bool(getattr(role,'can_invite_users',False)))
-              finally:
-                  await ses.close()
-              with TemporaryDirectory() as d:
-                  start_rf.FULL_QUALITY_CACHE_PATH=Path(d)/'guide.pdf'
-                  print('PDF full size and SHA256',bool(start_rf._get_full_quality_guide()))
-              config.DB_PATH='/root/basefrom50-backups/before-sync-20261215T175937Z/bot.db'
-              stats=await admin.get_full_stats()
-              with sqlite3.connect('file:'+config.DB_PATH+'?mode=ro',uri=True) as db:
-                  print('Stats totals correct',stats['total']==db.execute('select count(*) from users').fetchone()[0] and stats['purchased']==db.execute('select count(*) from users where purchased_guide=1').fetchone()[0])
-                  print('All confirmed orders accounted for',not db.execute("select 1 from payments where status in ('success','completed') and delivery_status not in ('sent','legacy') limit 1").fetchone())
-                  print('Time format standard',bool(db.execute("select 1 from events where substr(created_at,11,1)=' ' limit 1").fetchone()))
-              print('History API configured live',bool(config.YOOMONEY_TOKEN),'legacy',bool(dotenv_values('/opt/bot/.env').get('YOOMONEY_TOKEN')))
-              print('Sufficient runtime',sys.version_info>=(3,11), 'service manager',bool(Path('/usr/bin/systemd-run').exists()))
-          asyncio.run(inspect())
+          os.chdir("/opt/basefrom50-stage")
+          def cmd(*args):
+              return subprocess.check_output(args,timeout=12,text=True).strip()
+          def process():
+              raw=cmd("systemctl","show","basefrom50bot.service","--property=MainPID,NRestarts,InvocationID,ActiveState")
+              info=dict(line.split('=',1) for line in raw.splitlines())
+              assert info["ActiveState"]=="active"
+              assert int(info["MainPID"])>0 and Path("/proc",info["MainPID"],"cwd").resolve()==Path.cwd()
+              return info
+          start=process()
+          expected={"config.py":"57d61e637da3568893ce9038e6e7edc00eec511d","content/__init__.py":"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391","content/images/banner_01_final.png":"221b2e7588a2d55e4196735ca26ba99e855eec41","content/images/banner_02_final.png":"f1727acce1743d62571e13c2e9782a5622a793fe","content/images/banner_03_final.png":"c6ab6669688854afc296f5ca80c49bb411d283a6","content/images/banner_04_final.png":"54c8e2b70da15dfa3fe1bd77149eacafa26135ff","content/images/banner_05_final.png":"29d890460851db4e45ed7448b97e75d4867e64c0","content/images/banner_buyout_final.png":"cfbf3dc3218102e6046fe3da52d14fc69ea0743f","content/images/banner_calc_final.png":"37a611e0d78596ea0fdf9afa4b9582e178f154a8","content/images/banner_finish_final.png":"396f032c47a02057698615cf7972550dd2391d8c","content/images/banner_guide_final.png":"71b8457aa4b50836ee7f2a65fc11d8e7a9fe5a51","content/images/banner_guide_ultimate_20261025.jpg":"32b5a3ef53291f234730bdf9e24f6ba950bee66f","content/images/banner_main_final.png":"e294b1013699cd1ee337e9e39d5c89f763e09e01","content/images/banner_main_finwqewqeal.png":"b4785957bc986dc39c629de9fac9df46972c00fc","content/images/banner_menu_basefrom50_20261118.jpg":"d59eecaa78ef6641e4e8179f0b545875b83001d3","content/images/banner_menu_final.png":"a199eb952e53dd6d304e00f244b9bd05a9258076","content/marketing_texts.py":"65fe16a8d35e94921939ae22bb17af404e1a10f0","content/pdfs/basefrom50_free_guide.pdf":"3f0518d852810aa280e7d9458121274c24380a53","content/pdfs/basefrom50_free_guide_parts/part_001.b64":"e7bb069c47eb82b03c60ead4257ae2b7aff67f02","content/pdfs/basefrom50_free_guide_parts/part_002.b64":"70d340683ac9e747223f201c5bc833fa329a31d6","content/pdfs/basefrom50_free_guide_parts/part_003.b64":"b38f641d2610906bb1029c993ce375705affbc6d","content/pdfs/basefrom50_free_guide_parts/part_004.b64":"6dec76558edb2e8c7b89d0fbe620ee227f10c071","content/pdfs/basefrom50_free_guide_parts/part_005.b64":"a3d0ce5cde7bd5892e5be9d036fe5a0aea9bc1fb","content/pdfs/basefrom50_free_guide_parts/part_006.b64":"d4ee54383183501133a04973ff15afc4597a0f98","content/pdfs/basefrom50_free_guide_parts/part_007.b64":"27aa8bf5f2f80c7dc550ef554864022dc53a9fa1","content/pdfs/basefrom50_free_guide_parts/part_008.b64":"3858025c8aefa21b0fcad64efe1daba4a8234773","content/pdfs/basefrom50_free_guide_parts/part_009.b64":"c3dc4c97e3cc88ca0326a6fecf5f756b263481ad","content/pdfs/basefrom50_free_guide_parts/part_010.b64":"da6d36d6de2e4c07d021c59542e97f88b290bf4d","content/pdfs/basefrom50_free_guide_parts/part_011.b64":"d2f990f256075933836604c52ce70e1702b2d75c","content/pdfs/basefrom50_free_guide_parts/part_012.b64":"6e31f579119c518aabb71c05e9090e5d678af9ca","content/pdfs/basefrom50_free_guide_parts/part_013.b64":"6f336d6852694558473b81087997bfd846ab0eae","content/pdfs/basefrom50_free_guide_parts/part_014.b64":"bd77c93266654afec558cc6c062ebc4d93e920b8","content/pdfs/basefrom50_start_rf.pdf":"900329190f9406b892d7017b0b9993637b63b84d","content/texts.py":"3aaac58a0ad0f730853b4ef316d3dd8603ba810d","db/__init__.py":"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391","db/database.py":"a606685baf49a548ee8ec1b2fadb334dcdd7e2b6","handlers/__init__.py":"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391","handlers/admin.py":"1ac33f954d0322488f3287fbbdc4cb80f9e1a6f1","handlers/calculator.py":"c1de493fd7e4f82c13db41c1acfbd524446f2783","handlers/guide.py":"dd06a42223e49b79658f25004c98e3ec675fc596","handlers/join_request.py":"cd482b82432d752df092681f234eaff371e3d1c1","handlers/main_menu.py":"9b22afdeffed29d668c1029c87c1e56c37c8f019","handlers/simple.py":"3bdbd639997f354cccc9b37a88b2432796996d2d","handlers/start_rf.py":"0ca661ffc1247c7ae21a8e83482f587ca339c888","handlers/yoomoney_webhook.py":"6dbba79a0eff391fd76a5c41b8b1eb4efd678061","main.py":"e54dd90e139b9fc3674215e41a89cfde6373ac64","requirements.txt":"30cd75ccd02c9fec536404b82dd1adef5cb451eb","utils/__init__.py":"e69de29bb2d1d6434b8b29ae775ad8c2e48c5391","utils/helpers.py":"5688052101fb1f76e0e6407fbba288918d0f7afd","utils/keyboards.py":"5f58521d8cc1d72b5ba18c450e763b27373b21b3","utils/payment_delivery.py":"89f224302adbc613cad23706b652a68db7436b22","utils/payment_worker.py":"b78c6dedf70ec7464de2cb0812b5e1cb3546dce1","utils/yoomoney.py":"199f8a7b9530c09821797a6eb2e3c21073622cca","utils/yoomoney_api.py":"5232405386e3c71917d2b2bf392d5d3cff13ca08"}
+          release=json.loads(Path('/root/basefrom50-deploy/current.json').read_text())
+          assert release['revision']=='b0fc833e67ab80f7d3619eeb66aea56e1f5e1103' and release['files']==expected
+          for name,digest in expected.items():
+              data=Path(name).read_bytes()
+              assert hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()==digest
+          print('VERIFIED',len(expected),'files matched GitHub main',release["revision"])
+          backup=Path('/root/basefrom50-backups/before-sync-20261215T175937Z/bot.db')
+          db=Path('/opt/bot/data/bot.db')
+          assert Path("data/bot.db").resolve()==db and db.is_file()
+          with sqlite3.connect(db.as_uri()+'?mode=ro',uri=True) as conn:
+              conn.execute("ATTACH DATABASE ? AS old",(backup.as_uri()+'?mode=ro',))
+              assert conn.execute("PRAGMA integrity_check").fetchall()==[('ok',)]
+              for table, fields in [
+                  ("users","user_id"),("payments","id,user_id,label,amount,product"),
+                  ("payments where status in ('completed','success')","id,operation_id"),
+                  ("users where purchased_guide=1","user_id"),
+                  ("events","id,user_id,event_type,created_at,data"),("settings","key"),
+                  ("settings where key not glob 'last_label_*'","key,value")
+              ]:
+                  query=f"SELECT {fields} FROM old.{table} EXCEPT SELECT {fields} FROM main.{table} LIMIT 1"
+                  assert not conn.execute(query).fetchone()
+              print('VERIFIED SQLite integrity and preservation of users, purchases, orders, events, settings')
+              print('Unresolved confirmed deliveries',bool(conn.execute("select 1 from payments where status in ('success','completed') and delivery_status not in ('sent','legacy') limit 1").fetchone()))
+          assert any(db.parent.glob("menu_banner_custom.*"))
+          assert '149.154.167.220' in {a[4][0] for a in socket.getaddrinfo('api.telegram.org',443,socket.AF_INET)}
+          print('VERIFIED admin banner and IPv4 route')
+          time.sleep(14)
+          assert start==process()
+          logs=cmd("journalctl","_SYSTEMD_INVOCATION_ID="+start["InvocationID"],"-n","150","--no-pager","-o","cat")
+          assert not any(item in logs for item in ("TelegramNetworkError","TelegramConflictError","TelegramUnauthorizedError","OperationalError","Traceback"))
+          assert cmd("curl","-fsS","--max-time","5","http://127.0.0.1:8080/health")=="ok"
+          print("VERIFIED stable service and local health, no recent polling failures")
           print('PREFLIGHT_OK')
           '''
           with paramiko.Transport(('5.129.247.209',22)) as t:
