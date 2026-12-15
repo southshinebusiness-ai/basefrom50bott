@@ -33,8 +33,10 @@ def check_bundle():
     query = parse_qs(target.query, keep_blank_values=True)
     assert query["sum"] == [str(config.PRICE_ULTIMATE_GUIDE)]
     assert query["receiver"] == [config.YOOMONEY_WALLET] and query["label"] == ["preview"]
-    assert rows[1][0].callback_data == "check_payment"
-    assert rows[2][0].url == config.AUTHOR_LINK and rows[3][0].callback_data == "guide"
+    assert [len(row) for row in rows] == [1, 1, 1]
+    assert [row[0].callback_data for row in rows] == [None, None, "guide"]
+    assert rows[1][0].url == config.AUTHOR_LINK
+    assert "автоматически" in screen and "я оплатил" not in screen.lower()
 
 
 async def check_live(snapshot):

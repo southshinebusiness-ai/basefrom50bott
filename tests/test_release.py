@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlsplit
 
+from aiogram.types import Message
 from aiohttp.test_utils import TestClient, TestServer
 
 from config import config
@@ -57,10 +58,11 @@ class ReleaseTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(expected, edit.args[0])
         self.assertTrue(edit.kwargs["link_preview_options"].is_disabled)
         rows = edit.kwargs["reply_markup"].inline_keyboard
-        self.assertEqual(len(rows), 4)
-        self.assertEqual(rows[1][0].callback_data, "check_payment")
-        self.assertEqual(rows[2][0].url, "https://t.me/mmarsellus")
-        self.assertEqual(rows[3][0].callback_data, "guide")
+        self.assertEqual([len(row) for row in rows], [1, 1, 1])
+        self.assertEqual([row[0].callback_data for row in rows], [None, None, "guide"])
+        self.assertEqual(rows[1][0].url, "https://t.me/mmarsellus")
+        self.assertIn("автоматически", edit.args[0])
+        self.assertNotIn("я оплатил", edit.args[0].lower())
         url = urlsplit(rows[0][0].url)
         self.assertEqual((url.scheme, url.netloc), ("https", "yoomoney.ru"))
         params = parse_qs(url.query)
@@ -70,7 +72,6 @@ class ReleaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await db.get_latest_payment(42))["label"], label)
         await join_request.handle_join_request(self.join)
         self.join.decline.assert_awaited_once()
-        await guide.check_payment(self.cb, self.bot)
         self.bot.create_chat_invite_link.assert_not_awaited()
         self.assertFalse((await db.get_user(42))["purchased_guide"])
         async with TestClient(TestServer(create_web_app(self.bot))) as client:
@@ -97,6 +98,23 @@ class ReleaseTests(unittest.IsolatedAsyncioTestCase):
         await admin.cmd_stats(self.cb.message)
         self.assertEqual(self.cb.message.answer.await_count, replies + 1)
         self.assertIn("1 990", self.cb.message.answer.await_args.args[0])
+
+    async def test_legacy_button_disappears_without_creating_payment_or_access(self):
+        message = AsyncMock(spec=Message)
+        message.edit_text = AsyncMock()
+        self.cb.message = message
+        await guide.retire_legacy_payment_button(self.cb)
+        self.cb.answer.assert_awaited_once()
+        message.edit_text.assert_awaited_once()
+        edit = message.edit_text.await_args
+        self.assertIn("автоматически", edit.args[0])
+        rows = edit.kwargs["reply_markup"].inline_keyboard
+        self.assertEqual([len(row) for row in rows], [1, 1])
+        self.assertEqual(rows[0][0].url, "https://t.me/mmarsellus")
+        self.assertEqual(rows[1][0].callback_data, "guide")
+        self.assertIsNone(await db.get_latest_payment(42))
+        self.assertFalse((await db.get_user(42))["purchased_guide"])
+        self.bot.create_chat_invite_link.assert_not_awaited()
 
     async def test_ipv4_and_deep_link(self):
         session = telegram_session()

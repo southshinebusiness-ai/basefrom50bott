@@ -152,13 +152,14 @@ def guide_menu() -> InlineKeyboardMarkup:
     ])
 
 
-def payment_buttons(pay_url: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=texts.BTN_PAY, url=pay_url)],
-        [InlineKeyboardButton(text=texts.BTN_PAYMENT_DONE, callback_data="check_payment")],
+def payment_buttons(pay_url: str | None) -> InlineKeyboardMarkup:
+    rows = [
         [InlineKeyboardButton(text="💬 СВЯЗАТЬСЯ С АВТОРОМ", url=config.AUTHOR_LINK)],
         [InlineKeyboardButton(text=texts.BTN_BACK, callback_data="guide")],
-    ])
+    ]
+    if pay_url:
+        rows.insert(0, [InlineKeyboardButton(text=texts.BTN_PAY, url=pay_url)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def buyout_menu() -> InlineKeyboardMarkup:

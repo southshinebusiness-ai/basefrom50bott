@@ -1,21 +1,19 @@
 """
 Раздел ULTIMATE GUIDE.
 Оплата проверяется через YooMoney webhook (автоматически).
-Кнопка "Я оплатил" как резервный вариант для редких случаев задержки.
 """
+from contextlib import suppress
 from datetime import datetime, timedelta
 from aiogram import Router, F, Bot
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, FSInputFile, LinkPreviewOptions
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.types import CallbackQuery, FSInputFile, LinkPreviewOptions, Message
 from aiogram.fsm.context import FSMContext
 from pathlib import Path
 from html import escape
 
 from db import database as db
-from utils.keyboards import guide_menu, payment_buttons, main_menu
+from utils.keyboards import guide_menu, payment_buttons
 from utils.helpers import generate_payment_label, generate_yoomoney_link
-from utils.payment_delivery import deliver_paid_access
-from utils.payment_worker import reconcile_payment
-from utils.yoomoney_api import YooMoneyAPIError
 from content import texts, marketing_texts
 from config import config
 
@@ -40,6 +38,7 @@ def checkout_text() -> str:
     return texts.GUIDE_BUY.format(
         price=f"{config.PRICE_ULTIMATE_GUIDE:,}".replace(",", " "),
         offer_notice=offer_notice(),
+        access_notice=texts.GUIDE_AUTO_ACCESS,
         privacy_url=escape(config.PRIVACY_URL, quote=True),
     )
 
@@ -168,92 +167,14 @@ async def initiate_payment(callback: CallbackQuery, bot: Bot):
 
 
 @router.callback_query(F.data == "check_payment")
-async def check_payment(callback: CallbackQuery, bot: Bot):
-    """Проверяет локальный статус, затем историю кошелька по уникальному label."""
-    user_id = callback.from_user.id
+async def retire_legacy_payment_button(callback: CallbackQuery):
+    """Убираем устаревшие кнопки в ранее отправленных сообщениях без повторного счёта."""
     await callback.answer()
-
-    payment = await db.get_latest_payment(user_id)
-    user = await db.get_user(user_id)
-
-    # Восстановление старой записи: деньги подтверждены в БД,
-    # но флаг пользователя мог не сохраниться после сбоя процесса.
-    if (
-        payment and payment.get("status") in ("completed", "success")
-        and payment.get("operation_id") and not (user and user.get("purchased_guide"))
-    ):
-        await db.confirm_payment(payment["label"], payment["operation_id"])
-        user = await db.get_user(user_id)
-
-    # Ранее купленный гайд, в том числе вручную выданный доступ.
-    if user and user.get("purchased_guide"):
-        if payment and payment.get("status") in ("completed", "success") and (
-            payment.get("delivery_status") in ("pending", "failed")
-        ):
-            if await deliver_paid_access(bot, payment["label"]):
-                await callback.message.answer(
-                    "✅ Оплата подтверждена. Ссылка на канал отправлена отдельным сообщением."
-                )
-                return
-
-        invite_link = await create_secure_invite(bot, user_id)
-        if invite_link:
-            await callback.message.answer(
-                texts.GUIDE_PAYMENT_FOUND.format(invite_link=invite_link)
-                .replace("@mmarsellus", "@basefrom50man"),
-                reply_markup=main_menu(),
-                parse_mode="HTML",
-                disable_web_page_preview=True,
-            )
-        else:
-            await callback.message.answer(
-                "✅ Оплата подтверждена, но ссылка пока не создаётся. "
-                "Напиши @basefrom50man, доступ сохранился."
-            )
+    if not isinstance(callback.message, Message):
         return
-
-    if not payment:
-        await callback.message.answer(
-            "Не вижу начатого заказа. Открой ULTIMATE GUIDE и нажми кнопку покупки."
-        )
-        return
-
-    if config.YOOMONEY_TOKEN:
-        try:
-            if await reconcile_payment(bot, payment):
-                await callback.message.answer(
-                    "✅ Платёж найден в ЮMoney! "
-                    "Приглашение в закрытый канал отправлено отдельным сообщением. "
-                    "Если не получил — напиши @basefrom50man."
-                )
-                return
-        except YooMoneyAPIError:
-            await callback.message.answer(
-                "⚠️ Сейчас не удалось связаться с ЮMoney для проверки. "
-                "Попробуй ещё раз через минуту. Если оплатил — "
-                "деньги не пропали, напиши @basefrom50man."
-            )
-            return
-    else:
-        await callback.message.answer(
-            "⏳ Ожидаю автоматическое подтверждение ЮMoney. "
-            "Резервная проверка пока недоступна. "
-            "Если оплатил и прошло больше 5 минут — напиши @basefrom50man."
-        )
-        return
-
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🔄 Проверить ещё раз", callback_data="check_payment")],
-        [InlineKeyboardButton(text="⬅️ Назад", callback_data="guide")],
-    ])
-    try:
+    # Telegram may reject edits on old or already updated messages.
+    with suppress(TelegramBadRequest):
         await callback.message.edit_text(
-            "⏳ <b>Платёж пока не найден в ЮMoney.</b>\n\n"
-            "Если ты только что оплатил, подожди 30–60 секунд "
-            "и нажми «Проверить ещё раз».\n\n"
-            "Если прошло больше 5 минут — пиши @basefrom50man.",
-            reply_markup=kb,
-            parse_mode="HTML",
+            texts.GUIDE_AUTO_ACCESS,
+            reply_markup=payment_buttons(None),
         )
-    except Exception:
-        pass
